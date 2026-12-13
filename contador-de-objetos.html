@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contador de objetos</title>
+<meta name="claude:search" content="Herramienta que cuenta objetos repetidos en una foto: tubos o lápices apilados vistos de frente, celdas de panal, monedas y otros círculos o hexágonos. Se toma o sube una foto, la página marca y numera cada objeto, y se puede tocar para añadir o quitar marcas. Parecida a una app de conteo de varillas o tubos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1fa);--sky:light-dark(#4fb3e8,#1d5f8a);--soft:light-dark(#eef6fc,#12253a);--line:light-dark(#cfe3f2,#24405c);--acc:#ff7a1a;--mute:light-dark(#4a5d75,#a9bdd2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sky);color:#10223a}
+:root[data-theme=dark] header{color:#e8f1fa}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) header{color:#e8f1fa}}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;padding-block:18px 16px}
+h1{font:600 clamp(26px,5vw,40px)/1.05 Outfit,sans-serif;margin:0}
+.top p{margin:4px 0 0;font-size:15px;max-width:46ch}
+.count{text-align:end}
+.count b{display:block;font:700 clamp(52px,12vw,88px)/.95 Outfit,sans-serif}
+.count span{font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-block:16px 32px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 320px;align-items:start}}
+.stage{position:relative;background:#0b1726;border-radius:10px;overflow:hidden;touch-action:manipulation}
+canvas{display:block;width:100%;height:auto;cursor:crosshair}
+.busy{position:absolute;inset:auto 10px 10px auto;background:#10223acc;color:#fff;padding:4px 10px;border-radius:99px;font-size:13px;display:none}
+.busy.on{display:block}
+.note{font-size:13px;color:var(--mute);margin:8px 2px 0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn.main{background:var(--acc);border-color:var(--acc);color:#1a0d02}
+button:focus-visible,.btn:focus-within,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+aside{display:grid;gap:14px}
+.panel{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px}
+.panel h2{font:600 17px Outfit,sans-serif;margin:0 0 8px}
+label.row{display:block;margin:10px 0 2px;font-size:14px;font-weight:500}
+label.row output{float:right;font-weight:400;color:var(--mute)}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
+.chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px}
+.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-weight:500;font-size:14px;padding:0 12px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:13px;color:var(--mute)}
+.stats b{display:block;font:600 22px Outfit,sans-serif;color:var(--ink)}
+ul{margin:0;padding-left:18px;font-size:14px}
+li{margin:3px 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap top">
+  <div><h1>Contador de objetos</h1><p>Toma una foto de frente a tubos, lápices, panales o círculos y la página los cuenta. Toca la imagen para corregir.</p></div>
+  <div class="count"><b id="total">0</b><span id="totalLbl">objetos</span></div>
+</div></header>
+<div class="wrap">
+<main>
+  <section>
+    <div class="actions">
+      <label class="btn main">Tomar foto<input id="cam" type="file" accept="image/*" capture="environment"></label>
+      <label class="btn">Subir imagen<input id="file" type="file" accept="image/*"></label>
+      <button id="undo" type="button">Deshacer</button>
+      <button id="redo" type="button">Volver a detectar</button>
+    </div>
+    <div class="stage" id="stage"><canvas id="cv" width="800" height="600" aria-label="Imagen con los objetos marcados"></canvas><div class="busy" id="busy">Contando…</div></div>
+    <p class="note" id="note">Imagen de ejemplo generada por la página. Toca una marca para quitarla o un espacio vacío para añadir una.</p>
+  </section>
+  <aside>
+    <div class="panel">
+      <h2>Ajustes</h2>
+      <label class="row" for="size">Tamaño del objeto <output id="sizeOut">auto</output></label>
+      <input id="size" type="range" min="6" max="300" value="40">
+      <label class="chk"><input id="auto" type="checkbox" checked> Detectar tamaño automáticamente</label>
+      <label class="row" for="sens">Sensibilidad <output id="sensOut">70</output></label>
+      <input id="sens" type="range" min="5" max="95" value="70">
+      <label class="chk"><input id="nums" type="checkbox" checked> Mostrar números</label>
+    </div>
+    <div class="panel">
+      <h2>Resultado</h2>
+      <div class="stats"><div><b id="sAuto">0</b>detectados</div><div><b id="sAdd">0</b>añadidos</div><div><b id="sDel">0</b>quitados</div></div>
+      <div class="actions" style="margin:12px 0 0"><button id="copy" type="button">Copiar total</button></div>
+    </div>
+    <div class="panel">
+      <h2>Ejemplos</h2>
+      <div class="chips" id="demos"></div>
+    </div>
+    <div class="panel">
+      <h2>Para que cuente bien</h2>
+      <ul>
+        <li>Foto de frente, con los objetos llenando casi todo el cuadro.</li>
+        <li>Luz pareja, sin sombras fuertes ni reflejos.</li>
+        <li>Si cuenta de más, baja la sensibilidad; si se salta objetos, súbela.</li>
+        <li>Si las marcas son muy grandes o chicas, quita "automático" y mueve el tamaño.</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+</div>
+<script>
+/*DET-START*/
+function fft1(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+for(let L=2;L<=n;L<<=1){const a=-2*Math.PI/L,wr=Math.cos(a),wi=Math.sin(a),h=L>>1;for(let i=0;i<n;i+=L){let cr=1,ci=0;for(let k=0;k<h;k++){const p=i+k,q=p+h,xr=re[q]*cr-im[q]*ci,xi=re[q]*ci+im[q]*cr;re[q]=re[p]-xr;im[q]=im[p]-xi;re[p]+=xr;im[p]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}}
+function blurG(src,w,h,s){const r=Math.max(1,Math.ceil(s*3)),k=new Float32Array(2*r+1);let sum=0;for(let i=-r;i<=r;i++){k[i+r]=Math.exp(-i*i/(2*s*s));sum+=k[i+r]}for(let i=0;i<k.length;i++)k[i]/=sum;
+const t=new Float32Array(w*h),o=new Float32Array(w*h);
+for(let y=0;y<h;y++){const row=y*w;for(let x=0;x<w;x++){let a=0;for(let i=-r;i<=r;i++){let xx=x+i;xx=xx<0?0:xx>=w?w-1:xx;a+=src[row+xx]*k[i+r]}t[row+x]=a}}
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){let a=0;for(let i=-r;i<=r;i++){let yy=y+i;yy=yy<0?0:yy>=h?h-1:yy;a+=t[yy*w+x]*k[i+r]}o[y*w+x]=a}return o}
+function pct(arr,p){const s=Float32Array.from(arr).sort();return s[Math.min(s.length-1,Math.floor(p*s.length))]}
+function estimateD(g,w,h){const N=256,M=512,s=Math.min(w,h),x0=Math.floor((w-s)/2),y0=Math.floor((h-s)/2),f=s/N,sm=new Float32Array(N*N);
+for(let y=0;y<N;y++)for(let x=0;x<N;x++){let a=0,c=0;for(let yy=Math.floor(y*f);yy<Math.max(Math.floor(y*f)+1,Math.floor((y+1)*f));yy++)for(let xx=Math.floor(x*f);xx<Math.max(Math.floor(x*f)+1,Math.floor((x+1)*f));xx++){a+=g[(y0+yy)*w+x0+xx];c++}sm[y*N+x]=a/c}
+const b=blurG(sm,N,N,1),e=new Float32Array(N*N);let m=0;
+for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){const i=y*N+x,X=b[i+1]-b[i-1],Y=b[i+N]-b[i-N];e[i]=Math.hypot(X,Y);m+=e[i]}m/=N*N;
+const re=new Float32Array(M*M),im=new Float32Array(M*M);
+for(let y=0;y<N;y++){const wy=.5-.5*Math.cos(2*Math.PI*(y+.5)/N);for(let x=0;x<N;x++)re[y*M+x]=(e[y*N+x]-m)*wy*(.5-.5*Math.cos(2*Math.PI*(x+.5)/N))}
+const rr=new Float32Array(M),ri=new Float32Array(M);
+const f2=inv=>{for(let y=0;y<M;y++){rr.set(re.subarray(y*M,y*M+M));ri.set(im.subarray(y*M,y*M+M));if(inv)for(let k=0;k<M;k++)ri[k]=-ri[k];fft1(rr,ri);re.set(rr,y*M);im.set(ri,y*M)}
+for(let x=0;x<M;x++){for(let y=0;y<M;y++){rr[y]=re[y*M+x];ri[y]=im[y*M+x]}fft1(rr,ri);for(let y=0;y<M;y++){re[y*M+x]=rr[y];im[y*M+x]=ri[y]}}};
+f2(0);for(let i=0;i<M*M;i++){re[i]=re[i]*re[i]+im[i]*im[i];im[i]=0}f2(1);
+const L=Math.floor(N/2.5),P=new Float64Array(L+1),C=new Float64Array(L+1);
+for(let y=-L;y<=L;y++)for(let x=-L;x<=L;x++){const r=Math.hypot(x,y),k=Math.round(r);if(k<=L){P[k]+=re[((y+M)%M)*M+(x+M)%M];C[k]++}}
+const pr=[];for(let k=0;k<=L;k++)pr.push(P[k]/C[k]/((1-k/N)**2));
+let k0=3;while(k0<L&&pr[k0]>=0)k0++;if(k0>=L-2)k0=3;let best=-1,bv=-Infinity;for(let k=Math.max(3,k0);k<L;k++)if(pr[k]>=pr[k-1]&&pr[k]>pr[k+1]&&pr[k]>bv){bv=pr[k];best=k}
+if(best<0)return s/8;let kk=best;const A=pr[best-1],B=pr[best],Cc=pr[best+1],d=A-2*B+Cc;if(d<0)kk+=.5*(A-Cc)/d;return kk*f}
+function frst(ch,w,h,D,sens){const mag=new Float32Array(w*h),gx=new Float32Array(w*h),gy=new Float32Array(w*h);
+for(const g of ch){const gb=blurG(g,w,h,Math.max(.8,D*.03));for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=gb[i-w-1],b=gb[i-w],c=gb[i-w+1],d=gb[i-1],f=gb[i+1],q=gb[i+w-1],r=gb[i+w],s=gb[i+w+1];const X=(c+2*f+s)-(a+2*d+q),Y=(q+2*r+s)-(a+2*b+c),M=Math.hypot(X,Y);if(M>mag[i]){gx[i]=X;gy[i]=Y;mag[i]=M}}}
+const thr=Math.max(6,pct(mag,.5)),cap=thr*2.5,acc=new Float32Array(w*h),radii=[];for(let f=.24;f<=.56;f+=.064)radii.push(f*D);
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,m=mag[i];if(m<thr)continue;const ux=gx[i]/m,uy=gy[i]/m,wt=Math.min(m,cap)/cap;
+for(const r of radii)for(const sg of [1,-1]){const px=Math.round(x+sg*ux*r),py=Math.round(y+sg*uy*r);if(px>=0&&py>=0&&px<w&&py<h)acc[py*w+px]+=wt}}
+const A=blurG(acc,w,h,Math.max(1,D*.07)),cand=[];
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,v=A[i];if(v<=0)continue;if(v>=A[i-1]&&v>A[i+1]&&v>=A[i-w]&&v>A[i+w]&&v>=A[i-w-1]&&v>A[i+w+1]&&v>=A[i-w+1]&&v>A[i+w-1])cand.push({x,y,v})}
+cand.sort((a,b)=>b.v-a.v);const md=D*.62,md2=md*md,cs=Math.max(4,md),grid=new Map(),kept=[];
+for(const c of cand){const gx0=Math.floor(c.x/cs),gy0=Math.floor(c.y/cs);let ok=true;
+for(let yy=gy0-1;yy<=gy0+1&&ok;yy++)for(let xx=gx0-1;xx<=gx0+1&&ok;xx++){const l=grid.get(xx+','+yy);if(l)for(const p of l)if((p.x-c.x)**2+(p.y-c.y)**2<md2){ok=false;break}}
+if(ok){kept.push(c);const key=gx0+','+gy0;(grid.get(key)||grid.set(key,[]).get(key)).push(c)}}
+if(!kept.length)return[];const ref=kept[Math.min(kept.length-1,Math.floor(kept.length*.04))].v,t=ref*(1-sens)*.85;
+return kept.filter(c=>c.v>=t)}
+function nnMedian(pts){if(pts.length<6)return 0;const d=pts.map(p=>{let b=1e9;for(const q of pts)if(q!==p){const e=(p.x-q.x)**2+(p.y-q.y)**2;if(e<b)b=e}return Math.sqrt(b)}).sort((a,b)=>a-b);return d[d.length>>1]}
+function detect(g,ch,w,h,o){let D=o.D||estimateD(g,w,h);D=Math.max(6,Math.min(D,Math.min(w,h)*.9));let pts=frst(ch,w,h,D,o.sens);
+if(!o.D){const d1=nnMedian(pts);if(d1&&Math.abs(d1-D)/D>.1){D=Math.max(D*.8,Math.min(D*1.25,d1));pts=frst(ch,w,h,D,o.sens)}}
+return{pts,D}}
+/*DET-END*/
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),cx=cv.getContext('2d'),MAX=800;
+let img=null,gray=null,chans=null,W=0,H=0,D=40,marks=[],hist=[],stats={auto:0,add:0,del:0},timer=0;
+
+function loadSource(src,isDemo){const c=document.createElement('canvas');const sw=src.width,sh=src.height,sc=Math.min(1,MAX/Math.max(sw,sh));W=Math.round(sw*sc);H=Math.round(sh*sc);c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(src,0,0,W,H);img=c;
+const d=x.getImageData(0,0,W,H).data;gray=new Float32Array(W*H);chans=[0,1,2].map(()=>new Float32Array(W*H));for(let i=0;i<W*H;i++){gray[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];chans[0][i]=d[i*4];chans[1][i]=d[i*4+1];chans[2][i]=d[i*4+2]}
+cv.width=W;cv.height=H;$('size').max=Math.round(Math.min(W,H)*.6);$('note').textContent=isDemo?'Imagen de ejemplo generada por la página. Toca una marca para quitarla o un espacio vacío para añadir una.':'Toca una marca para quitarla o un espacio vacío para añadir una.';run()}
+
+function run(){clearTimeout(timer);$('busy').classList.add('on');timer=setTimeout(()=>{
+const auto=$('auto').checked,sens=$('sens').value/100;const r=detect(gray,chans,W,H,{D:auto?0:+$('size').value,sens});D=r.D;
+marks=r.pts.map(p=>({x:p.x,y:p.y,m:0}));hist=[];stats={auto:marks.length,add:0,del:0};
+if(auto)$('size').value=Math.round(D);$('sizeOut').textContent=(auto?'auto · ':'')+Math.round(D)+' px';
+$('busy').classList.remove('on');draw()},30)}
+
+function draw(){cx.drawImage(img,0,0);const r=Math.max(3,D*.36),lw=Math.max(1.5,D*.06),nums=$('nums').checked;
+cx.textAlign='center';cx.textBaseline='middle';cx.font=`600 ${Math.max(8,Math.round(D*.3))}px Inter,sans-serif`;
+marks.forEach((p,i)=>{cx.beginPath();cx.arc(p.x,p.y,r,0,7);cx.lineWidth=lw+2.5;cx.strokeStyle='#000a';cx.stroke();cx.lineWidth=lw;cx.strokeStyle=p.m?'#2ef2ff':'#ff7a1a';cx.stroke();
+if(nums&&D>=14){cx.lineWidth=3;cx.strokeStyle='#000c';cx.strokeText(i+1,p.x,p.y);cx.fillStyle='#fff';cx.fillText(i+1,p.x,p.y)}else if(!nums||D<14){cx.beginPath();cx.arc(p.x,p.y,Math.max(1.5,lw*.8),0,7);cx.fillStyle=p.m?'#2ef2ff':'#ff7a1a';cx.fill()}});
+$('total').textContent=marks.length;$('totalLbl').textContent=marks.length===1?'objeto':'objetos';$('sAuto').textContent=stats.auto;$('sAdd').textContent=stats.add;$('sDel').textContent=stats.del}
+
+cv.addEventListener('pointerdown',e=>{if(!img)return;const b=cv.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width,y=(e.clientY-b.top)*H/b.height;
+let bi=-1,bd=(D*.45)**2;marks.forEach((p,i)=>{const d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;bi=i}});
+hist.push({marks:marks.slice(),stats:{...stats}});if(bi>=0){const p=marks.splice(bi,1)[0];if(p.m)stats.add--;else stats.del++}else{marks.push({x,y,m:1});stats.add++}draw()});
+$('undo').onclick=()=>{const h=hist.pop();if(h){marks=h.marks;stats=h.stats;draw()}};
+$('redo').onclick=run;
+$('sens').oninput=()=>{$('sensOut').textContent=$('sens').value;run()};
+$('size').oninput=()=>{$('auto').checked=false;run()};
+$('auto').onchange=run;$('nums').onchange=draw;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(String(marks.length));$('copy').textContent='Copiado'}catch{$('copy').textContent='Total: '+marks.length}setTimeout(()=>$('copy').textContent='Copiar total',1800)};
+function onFile(e){const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{loadSource(im,false);URL.revokeObjectURL(u)};im.onerror=()=>{$('note').textContent='No se pudo abrir esa imagen. Prueba con JPG o PNG.'};im.src=u;e.target.value=''}
+$('cam').onchange=onFile;$('file').onchange=onFile;
+
+function rnd(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+function hexPath(c,x,y,r,rot){c.beginPath();for(let k=0;k<6;k++){const a=rot+k*Math.PI/3;c.lineTo(x+r*Math.cos(a),y+r*Math.sin(a))}c.closePath()}
+function lattice(w,h,d,f){const dy=d*Math.sqrt(3)/2;for(let j=0,y=d*.5;y<h+d;j++,y+=dy)for(let x=(j%2?d:d*.5);x<w+d;x+=d)f(x,y)}
+const demos={
+'Tubos':(c,w,h,R)=>{c.fillStyle='#1b1d22';c.fillRect(0,0,w,h);lattice(w,h,58,(x,y)=>{if(Math.hypot(x-w/2,(y-h/2)*1.25)>w*.44)return;const l=150+R()*70|0;c.fillStyle=`rgb(${l},${l-8},${l-20})`;c.beginPath();c.arc(x,y,27.5,0,7);c.fill();c.fillStyle=`rgb(${40+R()*30|0},${38+R()*25|0},${35+R()*20|0})`;c.beginPath();c.arc(x+R()*3-1.5,y+R()*3-1.5,20,0,7);c.fill()})},
+'Lápices':(c,w,h,R)=>{c.fillStyle='#e9e4da';c.fillRect(0,0,w,h);const cols=['#d62828','#f77f00','#fcbf49','#2a9d8f','#1d4e89','#6a4c93','#2b9348','#111'];lattice(w,h,44,(x,y)=>{if(x<40||x>w-40||y<40||y>h-40)return;c.fillStyle=cols[R()*cols.length|0];hexPath(c,x,y,25,Math.PI/6+R()*.4);c.fill();c.fillStyle='#e8c99a';c.beginPath();c.arc(x,y,13,0,7);c.fill();c.fillStyle='#333';c.beginPath();c.arc(x,y,5,0,7);c.fill()})},
+'Panal':(c,w,h,R)=>{c.fillStyle='#f2c14e';c.fillRect(0,0,w,h);lattice(w,h,46,(x,y)=>{const l=R();c.fillStyle=l<.55?`rgb(${150+R()*30|0},${90+R()*20|0},20)`:`rgb(${205+R()*20|0},${140+R()*30|0},40)`;hexPath(c,x,y,23,Math.PI/2);c.fill()})},
+'Monedas':(c,w,h,R)=>{c.fillStyle='#2c5530';c.fillRect(0,0,w,h);const P=[];for(let n=0;n<400&&P.length<34;n++){const x=50+R()*(w-100),y=50+R()*(h-100);if(P.every(p=>Math.hypot(p[0]-x,p[1]-y)>66))P.push([x,y])}for(const[x,y]of P){c.fillStyle='#c9a227';c.beginPath();c.arc(x,y,30,0,7);c.fill();c.strokeStyle='#8a6d12';c.lineWidth=3;c.beginPath();c.arc(x,y,24,0,7);c.stroke()}}};
+function demo(name){const c=document.createElement('canvas');c.width=800;c.height=560;const x=c.getContext('2d');demos[name](x,800,560,rnd(name.length*7919+13));const im=x.getImageData(0,0,800,560),d=im.data,R=rnd(99);for(let i=0;i<d.length;i+=4){const n=(R()-.5)*18;d[i]+=n;d[i+1]+=n;d[i+2]+=n}x.putImageData(im,0,0);loadSource(c,true)}
+$('demos').innerHTML=Object.keys(demos).map(n=>`<button type="button" data-d="${n}">${n}</button>`).join('');
+$('demos').onclick=e=>{const b=e.target.closest('button');if(b)demo(b.dataset.d)};
+demo('Tubos');
+}
+</script>
+</body>
+</html>
